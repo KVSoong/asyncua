@@ -6,28 +6,39 @@ from typing import Any, Union
 
 import voluptuous as vol
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.config_validation import PLATFORM_SCHEMA
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import (
     ConfigType,
     DiscoveryInfoType,
 )
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import AsyncuaCoordinator
+from . import AsyncuaCoordinator, AsyncuaEntity
 from .const import (
+    ANALOG_DECIMAL_PLACES,
     CONF_NODE_DEVICE_CLASS,
+    CONF_NODE_DEVICE_IDENTIFIER,
+    CONF_NODE_DEVICE_MANUFACTURER,
+    CONF_NODE_DEVICE_MODEL,
+    CONF_NODE_DEVICE_NAME,
     CONF_NODE_HUB,
+    CONF_NODE_ICON,
     CONF_NODE_ID,
     CONF_NODE_NAME,
+    CONF_NODE_OPTIONS,
     CONF_NODE_STATE_CLASS,
     CONF_NODE_UNIQUE_ID,
+    CONF_NODE_REPLACES,
     CONF_NODE_UNIT_OF_MEASUREMENT,
+    CONF_NODE_VALUE_MAP,
     CONF_NODES,
+    CONF_SENSORS,
     DOMAIN,
 )
 
@@ -37,9 +48,17 @@ NODE_SCHEMA = {
     CONF_NODES: [
         {
             vol.Optional(CONF_NODE_DEVICE_CLASS): cv.string,
-            vol.Optional(CONF_NODE_STATE_CLASS, default="measurement"): cv.string,
+            vol.Optional(CONF_NODE_DEVICE_IDENTIFIER): cv.string,
+            vol.Optional(CONF_NODE_DEVICE_MANUFACTURER): cv.string,
+            vol.Optional(CONF_NODE_DEVICE_MODEL): cv.string,
+            vol.Optional(CONF_NODE_DEVICE_NAME): cv.string,
+            vol.Optional(CONF_NODE_ICON): cv.icon,
+            vol.Optional(CONF_NODE_OPTIONS): vol.All(cv.ensure_list, [cv.string]),
+            vol.Optional(CONF_NODE_STATE_CLASS): cv.string,
             vol.Optional(CONF_NODE_UNIT_OF_MEASUREMENT): cv.string,
             vol.Optional(CONF_NODE_UNIQUE_ID): cv.string,
+            vol.Optional(CONF_NODE_REPLACES): cv.entity_id,
+            vol.Optional(CONF_NODE_VALUE_MAP): {cv.string: cv.string},
             vol.Required(CONF_NODE_ID): cv.string,
             vol.Required(CONF_NODE_NAME): cv.string,
             vol.Required(CONF_NODE_HUB): cv.string,
@@ -60,16 +79,41 @@ async def async_setup_platform(
     discovery_info: DiscoveryInfoType | None = None,
 ) -> None:
     """Set up asyncua_sensor coordinator_nodes."""
+    await _async_setup_nodes(
+        hass=hass,
+        nodes=config[CONF_NODES],
+        async_add_entities=async_add_entities,
+    )
 
-    # {"hub": [node0, node1]}
-    # where node0 equals {"name": "node0", "unique_id": "node0", ...}.
 
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Set up asyncua sensors from a config entry."""
+    nodes: list[dict[str, str]] = []
+    for section in entry.data.get(CONF_SENSORS, []):
+        nodes.extend(section.get(CONF_NODES, []))
+    await _async_setup_nodes(
+        hass=hass,
+        nodes=nodes,
+        async_add_entities=async_add_entities,
+    )
+
+
+async def _async_setup_nodes(
+    hass: HomeAssistant,
+    nodes: list[dict[str, str]],
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Set up asyncua sensor entities from node configs."""
     coordinator_nodes: dict[str, list[dict[str, str]]] = {}
     coordinators: dict[str, AsyncuaCoordinator] = {}
     asyncua_sensors: list = []
 
     # Compile dictionary of {hub: [node0, node1, ...]}
-    for _idx_node, val_node in enumerate(config[CONF_NODES]):
+    for _idx_node, val_node in enumerate(nodes):
         if val_node[CONF_NODE_HUB] not in coordinator_nodes.keys():
             coordinator_nodes[val_node[CONF_NODE_HUB]] = []
         coordinator_nodes[val_node[CONF_NODE_HUB]].append(val_node)
@@ -82,6 +126,7 @@ async def async_setup_platform(
             )
         coordinators[key_coordinator] = hass.data[DOMAIN][key_coordinator]
         coordinators[key_coordinator].add_sensors(sensors=val_coordinator)
+        hass.async_create_task(coordinators[key_coordinator].async_request_refresh())
 
         # Create sensors with injecting respective asyncua coordinator
         for _idx_sensor, val_sensor in enumerate(val_coordinator):
@@ -93,13 +138,21 @@ async def async_setup_platform(
                     hub=val_sensor[CONF_NODE_HUB],
                     node_id=val_sensor[CONF_NODE_ID],
                     device_class=val_sensor.get(CONF_NODE_DEVICE_CLASS),
+                    device_identifier=val_sensor.get(CONF_NODE_DEVICE_IDENTIFIER),
+                    device_manufacturer=val_sensor.get(CONF_NODE_DEVICE_MANUFACTURER),
+                    device_model=val_sensor.get(CONF_NODE_DEVICE_MODEL),
+                    device_name=val_sensor.get(CONF_NODE_DEVICE_NAME),
+                    icon=val_sensor.get(CONF_NODE_ICON),
+                    options=val_sensor.get(CONF_NODE_OPTIONS),
+                    state_class=val_sensor.get(CONF_NODE_STATE_CLASS),
                     unit_of_measurement=val_sensor.get(CONF_NODE_UNIT_OF_MEASUREMENT),
+                    value_map=val_sensor.get(CONF_NODE_VALUE_MAP),
                 )
             )
     async_add_entities(new_entities=asyncua_sensors)
 
 
-class AsyncuaSensor(CoordinatorEntity[AsyncuaCoordinator], SensorEntity):
+class AsyncuaSensor(AsyncuaEntity, SensorEntity):
     """A sensor implementation for Asyncua OPCUA nodes."""
 
     def __init__(
@@ -109,10 +162,17 @@ class AsyncuaSensor(CoordinatorEntity[AsyncuaCoordinator], SensorEntity):
         hub: str,
         node_id: str,
         device_class: Any,
+        device_identifier: str | None = None,
+        device_manufacturer: str | None = None,
+        device_model: str | None = None,
+        device_name: str | None = None,
+        icon: str | None = None,
+        options: list[str] | None = None,
         unique_id: Union[str, None] = None,
-        state_class: str = "measurement",
-        precision: int = 2,
+        state_class: str | None = None,
+        precision: int = ANALOG_DECIMAL_PLACES,
         unit_of_measurement: Union[str, None] = None,
+        value_map: dict[str, str] | None = None,
     ) -> None:
         """Initialize the entity."""
         super().__init__(coordinator=coordinator)
@@ -120,18 +180,39 @@ class AsyncuaSensor(CoordinatorEntity[AsyncuaCoordinator], SensorEntity):
         self._attr_unique_id = (
             unique_id if unique_id is not None else f"{DOMAIN}.{hub}.{node_id}"
         )
-        self._attr_available = False
         self._attr_device_class = device_class
+        self._attr_icon = icon
+        if device_identifier is not None:
+            self._attr_device_info = DeviceInfo(
+                identifiers={(DOMAIN, device_identifier)},
+                manufacturer=device_manufacturer,
+                model=device_model,
+                name=device_name if device_name is not None else device_identifier,
+            )
         self._attr_native_unit_of_measurement = unit_of_measurement
-        self._attr_native_value = None
-        self._attr_state_class = state_class
+        self._attr_native_value = self._parse_coordinator_data(
+            coordinator_data=coordinator.data
+        )
+        if options is not None:
+            self._attr_options = options
+        if state_class is not None:
+            self._attr_state_class = state_class
         self._attr_suggested_display_precision = precision
         # self._attr_unit_of_measurement = unit_of_measurement
         self._hub = hub
         self._node_id = node_id
-        self._sensor_data = self._parse_coordinator_data(
-            coordinator_data=coordinator.data
-        )
+        self._value_map = value_map
+
+    @property
+    def suggested_display_precision(self) -> int | None:
+        """Return no precision for text values.
+
+        A precision marks the sensor as numeric for Home Assistant, which then
+        rejects string values (e.g. firmware version) as non-numeric.
+        """
+        if isinstance(self.native_value, str):
+            return None
+        return self._attr_suggested_display_precision
 
     @property
     def unique_id(self) -> str | None:
@@ -143,16 +224,29 @@ class AsyncuaSensor(CoordinatorEntity[AsyncuaCoordinator], SensorEntity):
         """Return the node address provided by the OPCUA server."""
         return self._node_id
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Expose the OPC UA status name when the server reports a bad value."""
+        status = self.coordinator.hub.status_codes.get(self._attr_name)
+        return {"opcua_status": status} if status else None
+
     def _parse_coordinator_data(
         self,
         coordinator_data: dict[str, Any],
     ) -> Any:
         """Parse the value from the mapped coordinator."""
+        if coordinator_data is None:
+            return None
         if self._attr_name is None:
             raise ConfigEntryError(
                 f"Unable to find {self._attr_name} in coordinator {self.coordinator.name}"
             )
-        return coordinator_data.get(self._attr_name)
+        value = coordinator_data.get(self._attr_name)
+        if self._value_map is not None:
+            value = self._value_map.get(str(value), value)
+        if isinstance(value, float):
+            return round(value, ANALOG_DECIMAL_PLACES)
+        return value
 
     @callback
     def _handle_coordinator_update(self) -> None:
