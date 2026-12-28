@@ -2,15 +2,14 @@
   "domain": "asyncua",
   "name": "asyncua",
   "codeowners": [
-    "@GrayFarkas",
     "@KVSoong"
   ],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://github.com/GrayFarkas/asyncua",
+  "documentation": "https://github.com/KVSoong/asyncua",
   "integration_type": "hub",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/GrayFarkas/asyncua/issues",
+  "issue_tracker": "https://github.com/KVSoong/asyncua/issues",
   "requirements": [
     "asyncua==2.2.0"
   ],
