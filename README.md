@@ -10,7 +10,7 @@ I found an older project which uses the python-opcua, which is deprecated and de
 
 ## Table of contents
 
-**[`Installation`](#installation)** **[`Asyncua-Coordinator`](#asyncua-coordinator)** **[`Sensor`](#sensors-entities)** **[`Binary-Sensor`](#binary-sensors-entities)** **[`Switch`](#switch-entities)** **[`Directory`](#-directory-structure)** **[`Donate`](#donate)**
+**[`Installation`](#installation)** **[`Asyncua-Coordinator`](#asyncua-coordinator)** **[`Sensor`](#sensors-entities)** **[`Binary-Sensor`](#binary-sensors-entities)** **[`Switch`](#switch-entities)** **[`Number, select, button`](#number-select-and-button-entities)** **[`Devices`](#devices)** **[`Security`](#encrypted-connections)** **[`Directory`](#-directory-structure)** **[`Donate`](#donate)**
 
 <br>
 
@@ -65,11 +65,72 @@ Paste the following lines to your `configuration.yaml` file. Remove or add more 
 | - | - | - | - |
 | `name` | string | **Required** | **Unique** identifier for each OPCUA Server |
 | `url` | string | **Required** | OPCUA server URL within the same network |
-| `scan_interval` | int | Optional | Polling interval to refresh data |
+| `scan_interval` | int | Optional | Polling interval in seconds, default 30 |
 | `username` | string | **Optional** | Username to connect to the server |
 | `password` | string | **Optional** | Password to connect to the server |
+| `timeout` | float | Optional | Request and connect timeout in seconds, default 10. Small PLCs may need up to 60 for an encrypted connection |
+| `reconnect_interval` | float | Optional | Seconds to wait before reconnecting; doubles after every failure up to 300. Default 0: retry on the next poll |
+| `subscription` | bool | Optional | Let the server push changes instead of polling. Default `false` |
+| `publishing_interval` | float | Optional | Publishing and sampling interval of the subscription in ms, default 1000, minimum 100 |
+| `serialize_requests` | bool | Optional | Never send two requests at once, for servers that cannot handle it. Default `false` |
+| `session_name` | string | Optional | Session name shown in the diagnostics of the server |
+| `manufacturer`, `model` | string | Optional | Information about the server |
+| `security` | map | Optional | See [Encrypted connections](#encrypted-connections) |
+| `sensors`, `binary_sensors`, `switches`, `numbers`, `selects`, `buttons` | list | Optional | Entities of the hub, see [Entities under the hub](#entities-under-the-hub) |
 
 </details>
+
+### Entities under the hub
+
+Entities can be listed under their hub, or with the `platform: asyncua` layout shown in the sections below. The node options are the same.
+
+  ```yaml
+  asyncua:
+    - name: plc-01
+      url: "opc.tcp://192.0.2.10:4840/"
+      subscription: true
+      sensors:
+        - nodes:
+            - name: Flow temperature
+              unique_id: flow_temperature
+              hub: plc-01
+              nodeid: "ns=3;s=Temperature"
+              device_class: temperature
+              state_class: measurement
+              unit_of_measurement: "°C"
+  ```
+
+The `name` of a node must be unique within its hub. A node id can also use the namespace URI, which stays valid when the server renumbers its namespaces: `nsu=urn:vendor:plc;s=Temperature`.
+
+When the server is offline, its entities are `unavailable`. When the server reports a bad quality for a node, the entity is `unknown` and the `opcua_status` attribute of a sensor holds the name of the status.
+
+### Encrypted connections
+
+  ```yaml
+  asyncua:
+    - name: plc-01
+      url: "opc.tcp://plc.example:4840/"
+      security:
+        policy: Basic256Sha256
+        mode: SignAndEncrypt
+        certificate: /config/pki/ha.crt.pem
+        private_key: /config/pki/ha.key.pem
+        trusted_certificates: /config/pki/ca.crt.pem
+  ```
+
+| Name | Requirement | Description |
+| - | - | - |
+| `policy` | **Required** | `Basic256Sha256`, `Aes128_Sha256_RsaOaep` or `Aes256_Sha256_RsaPss` |
+| `mode` | Optional | `Sign` or `SignAndEncrypt` (default) |
+| `certificate`, `private_key` | **Required** | Client certificate and key, PEM or DER. The server must trust the certificate |
+| `private_key_password` | Optional | Password of the key; use `!secret` |
+| `application_uri` | Optional | Default: the URI in the certificate |
+| `trusted_certificates` | Optional | CA certificates, or the server certificate itself. **Without it the server is not verified** and a warning is logged |
+| `certificate_revocation_lists` | Optional | CRL files of the CAs |
+| `verify_hostname` | Optional | The server certificate must contain the host of the `url`. Default `true` |
+| `certificate_user_token` | Optional | Also log in with the client certificate instead of a user name. Default `false` |
+
+The files are read again on every connect, so renewed certificates need no restart.
 
 ---
 
@@ -107,6 +168,10 @@ This entity allows you to create any type of device class sensor specified in [h
 | `hub` | string | **Required** | Corresponded OPCUA hub defined in **[`asyncua-coordinator`](#asyncua-coordinator)** **name** key |
 | `nodeid` | string | **Required** | node id address of a single node |
 | `unit_of_measurement` | string | Optional | to allow historical statistic graph if `device_class` is not defined |
+| `state_class` | string | Optional | `measurement`, `total` or `total_increasing`, for long-term statistics. Default is `measurement` for numbers and nothing for texts. `none` turns the statistics off |
+| `icon` | string | Optional | For example `mdi:thermometer` |
+| `value_map` | map | Optional | Text shown for a raw value, for example `{"0": "Off", "1": "On"}` |
+| `options` | list | Optional | Possible texts, with `device_class: enum` |
 
 </details>
 
@@ -182,6 +247,56 @@ This entity allow you to create a switch entity which can be a representative of
 
 </details>
 
+Binary sensors and switches also accept `icon`, `icon_on` and `icon_off`.
+
+## Number, select and button entities
+
+  ```yaml
+  number:
+    - platform: asyncua
+      nodes:
+        - name: Setpoint
+          unique_id: setpoint
+          hub: plc-01
+          nodeid: "ns=3;s=Setpoint"
+          min_value: 5
+          max_value: 30
+          step: 0.5
+          unit_of_measurement: "°C"
+  select:
+    - platform: asyncua
+      nodes:
+        - name: Mode
+          unique_id: mode
+          hub: plc-01
+          nodeid: "ns=3;s=Mode"
+          options: ["Auto", "Eco"]
+          value_map: { "0": "Auto", "1": "Eco" } # value read -> option
+          write_map: { "Auto": 0, "Eco": 1 } # option -> value written
+  button:
+    - platform: asyncua
+      nodes:
+        - name: Reset
+          unique_id: reset
+          hub: plc-01
+          nodeid: "ns=3;s=Reset" # true is written when pressed
+  ```
+
+## Devices
+
+Nodes with the same `device_identifier` are shown as one device. This works for every entity type.
+
+  ```yaml
+          device_identifier: boiler
+          device_name: Boiler
+          device_manufacturer: ACME # Optional
+          device_model: B-100 # Optional
+  ```
+
+## Replacing entities of another integration
+
+With `replaces: sensor.old_entity` (and a `unique_id`) a node takes over the entity_id of an entity that no integration provides any more, for example after moving a device from Modbus to OPC UA. History and statistics continue. For nodes listed under the hub only.
+
 ## Organizing subdirectories for custom sensors and binary_sensor
 
 Will be included in the future.
@@ -209,6 +324,16 @@ To set a new value to a node, a service can be called from **Developer Tools** -
       nodeid: ns=1;s=1000
       value: false
     ```
+
+An entity listed under its hub can be the target too, instead of `hub` and `nodeid`:
+
+  ```yaml
+  action: asyncua.set_value
+  target:
+    entity_id: number.setpoint
+  data:
+    value: 21.5
+  ```
 
 ## 📂 Directory Structure
 
@@ -309,3 +434,12 @@ switch asyncua: !include_dir_merge_list asyncua-switch/
 ```
 
 </details>
+
+## Development
+
+  ```bash
+  pip install -r requirements_test.txt
+  pytest -n auto
+  ```
+
+These tests are for developers. They start a real OPC UA server inside the test program, so no PLC or network is needed. To test over a real TCP connection on your own machine, set `OPCUA_TEST_TCP=1`.
