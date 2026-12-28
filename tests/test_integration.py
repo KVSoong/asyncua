@@ -166,6 +166,36 @@ async def test_legacy_platform_yaml(hass, opcua, monkeypatch):
     await wait_state(hass, "sensor.temperature", "21.5")
 
 
+async def test_default_state_class(hass, opcua):
+    """Numbers are measurements by default, as in the original integration."""
+    url, nodes = opcua
+    config = hub(url)
+    config["sensors"][0]["nodes"] = [
+        node("temperature"),
+        node("firmware"),
+        {**node("temperature"), "name": "off", "unique_id": "uid_off"}
+        | {"state_class": "none"},
+        {**node("temperature"), "name": "total", "unique_id": "uid_total"}
+        | {"state_class": "total_increasing"},
+    ]
+    assert await async_setup_component(hass, "asyncua", {"asyncua": [config]})
+    state = await wait_state(hass, "sensor.temperature", "21.5")
+    assert state.attributes["state_class"] == "measurement"
+    state = await wait_state(hass, "sensor.firmware", "V1.2.3")
+    assert "state_class" not in state.attributes
+    state = await wait_state(hass, "sensor.off", "21.5")
+    assert "state_class" not in state.attributes
+    state = await wait_state(hass, "sensor.total", "21.5")
+    assert state.attributes["state_class"] == "total_increasing"
+
+    # NaN is unknown and does not turn the statistics off.
+    await nodes["temperature"].write_value(float("nan"))
+    await wait_state(hass, "sensor.temperature", "unknown")
+    await nodes["temperature"].write_value(22.0)
+    state = await wait_state(hass, "sensor.temperature", "22.0")
+    assert state.attributes["state_class"] == "measurement"
+
+
 async def test_option_removed_from_yaml(hass, opcua):
     """Options removed from YAML disappear from the stored entry."""
     base = {"manufacturer": "", "model": ""}
