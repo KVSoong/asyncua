@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any, Union
 
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor.const import NON_NUMERIC_DEVICE_CLASSES
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError
 import homeassistant.helpers.config_validation as cv
@@ -43,6 +45,21 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+STATE_CLASS_NONE = "none"
+
+
+def _is_numeric(value: Any) -> bool:
+    """Return True for numbers and for texts that contain a number."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return True
+    try:
+        return math.isfinite(float(value))
+    except (TypeError, ValueError):
+        return False
+
 
 NODE_SCHEMA = {
     CONF_NODES: [
@@ -190,18 +207,36 @@ class AsyncuaSensor(AsyncuaEntity, SensorEntity):
                 name=device_name if device_name is not None else device_identifier,
             )
         self._attr_native_unit_of_measurement = unit_of_measurement
+        self._value_map = value_map
+        self._configured_state_class = state_class
+        # Texts never get the default state class, see state_class.
+        self._is_text = (
+            options is not None
+            or value_map is not None
+            or device_class in NON_NUMERIC_DEVICE_CLASSES
+        )
         self._attr_native_value = self._parse_coordinator_data(
             coordinator_data=coordinator.data
         )
         if options is not None:
             self._attr_options = options
-        if state_class is not None:
-            self._attr_state_class = state_class
         self._attr_suggested_display_precision = precision
         # self._attr_unit_of_measurement = unit_of_measurement
         self._hub = hub
         self._node_id = node_id
-        self._value_map = value_map
+
+    @property
+    def state_class(self) -> str | None:
+        """Return the configured state class, by default measurement.
+
+        Without state_class in YAML a sensor is a measurement until its node
+        returns something that is not a number. "none" turns the default off.
+        """
+        if self._configured_state_class is not None:
+            if self._configured_state_class == STATE_CLASS_NONE:
+                return None
+            return self._configured_state_class
+        return None if self._is_text else SensorStateClass.MEASUREMENT
 
     @property
     def suggested_display_precision(self) -> int | None:
@@ -244,7 +279,13 @@ class AsyncuaSensor(AsyncuaEntity, SensorEntity):
         value = coordinator_data.get(self._attr_name)
         if self._value_map is not None:
             value = self._value_map.get(str(value), value)
+        if value is not None and not _is_numeric(value):
+            self._is_text = True
         if isinstance(value, float):
+            if not math.isfinite(value):
+                # Home Assistant rejects NaN and infinity with an exception,
+                # which would also stop the update of the other entities.
+                return None
             return round(value, ANALOG_DECIMAL_PLACES)
         return value
 
