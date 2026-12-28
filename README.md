@@ -1,16 +1,5 @@
 # OPCUA Client over Asyncua
 
-> [!NOTE]
-> This is a fork of [KVSoong/asyncua](https://github.com/KVSoong/asyncua), whose author created the integration. It keeps the same domain and accepts the same YAML, and adds:
->
-> - Python 3.14 / current Home Assistant support (`asyncua` 2.2.0)
-> - **number**, **select** and **button** entities, and `state_class`, `icon`, `value_map` for sensors
-> - grouping entities into **devices**
-> - OPC UA **subscriptions** instead of polling (optional)
-> - **encrypted connections**, server certificate validation (CA, CRL, host name) and X509 user login
-> - a persistent session with reconnect back-off, closed properly when Home Assistant stops
-> - `replaces`: take over the entity_id, and so the history, of an entity from another integration
-
 This is an hacs integration using asyncua to connect various industrial PLC to HA. My initial approach was to develop a gateway which connect the PLC over RESTful API. After a couple of integration for projects, I found that it would be beneficial to the community to have a custom integration in HA for OPC UA servers.
 
 I found an older project which uses the python-opcua, which is deprecated and decided to start a new integration using opcua-asyncio.
@@ -34,7 +23,7 @@ I found an older project which uses the python-opcua, which is deprecated and de
 
 1. If HACS is not installed yet, download it following the instructions on [https://hacs.xyz/docs/setup/download/](https://hacs.xyz/docs/use/download/download/)
 2. Proceed to the HACS initial configuration following the instructions on [https://hacs.xyz/docs/configuration/basic](https://hacs.xyz/docs/configuration/basic)
-3. Copy this project directory, https://github.com/GrayFarkas/asyncua.
+3. Copy this project directory, https://github.com/KVSoong/asyncua.
 4. Navigate to HACS in HA and select _Integration_.
 5. At the top right corner, select the vertical 3 dots and click **Custom repositories**.
 6. Paste the link in the `Repository` input field and select **Integration** for the Categeroy dropdown select.
@@ -44,7 +33,7 @@ I found an older project which uses the python-opcua, which is deprecated and de
 
 </details>
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=GrayFarkas&repository=asyncua&category=integration)
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=kvsoong&repository=asyncua&category=integration)
 
 <br>
 
