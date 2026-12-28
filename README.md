@@ -179,7 +179,7 @@ This entity allows you to create any type of device class sensor specified in [h
 | `hub` | string | **Required** | Corresponded OPCUA hub defined in **[`asyncua-coordinator`](#asyncua-coordinator)** **name** key |
 | `nodeid` | string | **Required** | node id address of a single node |
 | `unit_of_measurement` | string | Optional | to allow historical statistic graph if `device_class` is not defined |
-| `state_class` | string | Optional | `measurement`, `total` or `total_increasing`, for long-term statistics |
+| `state_class` | string | Optional | `measurement`, `total` or `total_increasing`, for long-term statistics. Default is `measurement` for numbers and nothing for texts. `none` turns the statistics off |
 | `icon` | string | Optional | For example `mdi:thermometer` |
 | `value_map` | map | Optional | Text shown for a raw value, for example `{"0": "Off", "1": "On"}` |
 | `options` | list | Optional | Possible texts, with `device_class: enum` |
